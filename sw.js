@@ -1,4 +1,4 @@
-const CACHE='familybook-offline-v12';
+const CACHE='familybook-offline-v15';
 const root=new URL('./',self.location.href);
 const shell=new URL('index.html',root).href;
 const sdk=["https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js"];
@@ -44,6 +44,7 @@ async function fbDeliver(j){
  const token=await fbToken(j),headers={Authorization:'Bearer '+token};
  async function get(path){const r=await fetch(FB_API+path,{headers,cache:'no-store'});if(r.status===404)return null;if(!r.ok)throw Error('Read '+r.status);return r.json()}
  async function already(){const d=await get(entry)||await get(pending);if(!d)return false;if(d.fields?.uid?.stringValue!==j.uid||d.fields?.kind?.stringValue!=='expense')throw Error('Expense ID conflict');return true}
+ if(await get(parent+'/deletedEntries/'+e.id))return 'deleted';
  if(await already())return 'known';
  const account=await get(parent);if(!account||account.fields?.maintenance?.booleanValue||account.fields?.active?.booleanValue!==true)throw Error('Account unavailable');
  const balance=Number(account.fields?.balance?.integerValue);if(!Number.isSafeInteger(balance))throw Error('Balance unavailable');
@@ -52,7 +53,7 @@ async function fbDeliver(j){
  const hold=balance<e.amount||waiting;
  const writes=hold?[{update:{name:pending,fields:f},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]:[{update:{name:parent,fields:{lastExpense:fbString(e.id)}},updateMask:{fieldPaths:['lastExpense']},currentDocument:{updateTime:account.updateTime},updateTransforms:[{fieldPath:'balance',increment:fbInt(-e.amount)},{fieldPath:'spent',increment:fbInt(e.amount)}]},{update:{name:entry,fields:{...f,balanceAfter:fbInt(balance-e.amount)}},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}];
  const r=await fetch(FB_API+FB_BASE+':commit',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({writes}),cache:'no-store'});
- if(!r.ok){if(await already())return 'known';throw Error('Firestore '+r.status)}return hold?'waiting':'accepted';
+ if(!r.ok){if(await get(parent+'/deletedEntries/'+e.id))return 'deleted';if(await already())return 'known';throw Error('Firestore '+r.status)}return hold?'waiting':'accepted';
 }
 async function fbDrain(filter=()=>true){return fbLock(async()=>{let failed=0,held=0;const blocked=new Set();for(const j of (await fbAll()).filter(filter).sort((a,b)=>(a.queuedAt||0)-(b.queuedAt||0)||a.key.localeCompare(b.key))){if(blocked.has(j.mid)){failed++;continue}try{const result=await fbDeliver(j);if(result==='waiting'||result==='known')held++;await fbRemove(j.key)}catch(e){blocked.add(j.mid);failed++}}if(failed)throw Error('Pending expenses: '+failed);return {held}})}
 
