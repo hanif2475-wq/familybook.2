@@ -1,4 +1,4 @@
-const CACHE='familybook-offline-v16';
+const CACHE='familybook-offline-v18';
 const root=new URL('./',self.location.href);
 const shell=new URL('index.html',root).href;
 const sdk=["https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js"];
