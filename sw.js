@@ -1,4 +1,4 @@
-const CACHE='familybook-offline-v15';
+const CACHE='familybook-offline-v16';
 const root=new URL('./',self.location.href);
 const shell=new URL('index.html',root).href;
 const sdk=["https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js"];
@@ -47,8 +47,9 @@ async function fbDeliver(j){
  if(await get(parent+'/deletedEntries/'+e.id))return 'deleted';
  if(await already())return 'known';
  const account=await get(parent);if(!account||account.fields?.maintenance?.booleanValue||account.fields?.active?.booleanValue!==true)throw Error('Account unavailable');
+ const epoch=String(account.fields?.syncEpoch?.stringValue||'');if(String(j.syncEpoch||'')!==epoch)return 'obsolete';
  const balance=Number(account.fields?.balance?.integerValue);if(!Number.isSafeInteger(balance))throw Error('Balance unavailable');
- const f={kind:fbString('expense'),amount:fbInt(e.amount),date:fbString(e.date),category:fbString(e.category),items:fbString(e.items),note:fbString(e.note||''),uid:fbString(j.uid)};
+ const f={kind:fbString('expense'),amount:fbInt(e.amount),date:fbString(e.date),category:fbString(e.category),items:fbString(e.items),note:fbString(e.note||''),uid:fbString(j.uid),syncEpoch:fbString(epoch)};
  const r0=await fetch(FB_API+parent+'/pendingExpenses?pageSize=1',{headers,cache:'no-store'});if(!r0.ok)throw Error('Queue '+r0.status);const waiting=(await r0.json()).documents?.length>0;
  const hold=balance<e.amount||waiting;
  const writes=hold?[{update:{name:pending,fields:f},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]:[{update:{name:parent,fields:{lastExpense:fbString(e.id)}},updateMask:{fieldPaths:['lastExpense']},currentDocument:{updateTime:account.updateTime},updateTransforms:[{fieldPath:'balance',increment:fbInt(-e.amount)},{fieldPath:'spent',increment:fbInt(e.amount)}]},{update:{name:entry,fields:{...f,balanceAfter:fbInt(balance-e.amount)}},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}];
