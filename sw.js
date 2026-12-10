@@ -1,4 +1,4 @@
-const CACHE='familybook-offline-v11';
+const CACHE='familybook-offline-v12';
 const root=new URL('./',self.location.href);
 const shell=new URL('index.html',root).href;
 const sdk=["https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js"];
@@ -38,7 +38,23 @@ const fbRemove=k=>fbStore('readwrite',s=>s.delete(k));
 const fbLock=(fn)=>globalThis.navigator?.locks?globalThis.navigator.locks.request(FB_DB,fn):fn();
 const fbString=x=>({stringValue:String(x)}),fbInt=x=>({integerValue:String(x)});
 async function fbToken(j){const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+FB_KEY,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:j.refresh}),cache:'no-store'});const d=await r.json();if(!r.ok||d.user_id!==j.uid||!d.id_token)throw Error('Authentication unavailable');if(d.refresh_token&&d.refresh_token!==j.refresh){j.refresh=d.refresh_token;await fbPut(j)}return d.id_token}
-async function fbDeliver(j){const e=j.expense;if(!/^[A-Za-z0-9_-]{1,150}$/.test(j.mid)||!/^[a-f0-9]{48}$/.test(e.id)||!Number.isSafeInteger(e.amount)||e.amount<=0)throw Error('Invalid expense');const parent=FB_BASE+'/familyMembers/'+j.mid,entry=parent+'/entries/'+e.id;const token=await fbToken(j),headers={Authorization:'Bearer '+token};const exists=async()=>{const r=await fetch(FB_API+entry,{headers,cache:'no-store'});if(r.status===404)return false;if(!r.ok)throw Error('Read '+r.status);const d=await r.json();if(d.fields?.uid?.stringValue!==j.uid||d.fields?.kind?.stringValue!=='expense')throw Error('Expense ID conflict');return true};if(await exists())return;const fields={kind:fbString('expense'),amount:fbInt(e.amount),date:fbString(e.date),category:fbString(e.category),items:fbString(e.items),note:fbString(e.note||''),uid:fbString(j.uid)};const writes=[{update:{name:parent,fields:{lastExpense:fbString(e.id)}},updateMask:{fieldPaths:['lastExpense']},currentDocument:{exists:true},updateTransforms:[{fieldPath:'balance',increment:fbInt(-e.amount)},{fieldPath:'spent',increment:fbInt(e.amount)}]},{update:{name:entry,fields},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}];const r=await fetch(FB_API+FB_BASE+':commit',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({writes}),cache:'no-store'});if(!r.ok){if(await exists())return;throw Error('Firestore '+r.status)} }
-async function fbDrain(filter=()=>true){return fbLock(async()=>{let failed=0;for(const j of (await fbAll()).filter(filter)){try{await fbDeliver(j);await fbRemove(j.key)}catch(e){failed++}}if(failed)throw Error('Pending expenses: '+failed)})}
+async function fbDeliver(j){
+ const e=j.expense;if(!/^[A-Za-z0-9_-]{1,150}$/.test(j.mid)||!/^[a-f0-9]{48}$/.test(e.id)||!Number.isSafeInteger(e.amount)||e.amount<=0)throw Error('Invalid expense');
+ const parent=FB_BASE+'/familyMembers/'+j.mid,entry=parent+'/entries/'+e.id,pending=parent+'/pendingExpenses/'+e.id;
+ const token=await fbToken(j),headers={Authorization:'Bearer '+token};
+ async function get(path){const r=await fetch(FB_API+path,{headers,cache:'no-store'});if(r.status===404)return null;if(!r.ok)throw Error('Read '+r.status);return r.json()}
+ async function already(){const d=await get(entry)||await get(pending);if(!d)return false;if(d.fields?.uid?.stringValue!==j.uid||d.fields?.kind?.stringValue!=='expense')throw Error('Expense ID conflict');return true}
+ if(await already())return 'known';
+ const account=await get(parent);if(!account||account.fields?.maintenance?.booleanValue||account.fields?.active?.booleanValue!==true)throw Error('Account unavailable');
+ const balance=Number(account.fields?.balance?.integerValue);if(!Number.isSafeInteger(balance))throw Error('Balance unavailable');
+ const f={kind:fbString('expense'),amount:fbInt(e.amount),date:fbString(e.date),category:fbString(e.category),items:fbString(e.items),note:fbString(e.note||''),uid:fbString(j.uid)};
+ const r0=await fetch(FB_API+parent+'/pendingExpenses?pageSize=1',{headers,cache:'no-store'});if(!r0.ok)throw Error('Queue '+r0.status);const waiting=(await r0.json()).documents?.length>0;
+ const hold=balance<e.amount||waiting;
+ const writes=hold?[{update:{name:pending,fields:f},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]:[{update:{name:parent,fields:{lastExpense:fbString(e.id)}},updateMask:{fieldPaths:['lastExpense']},currentDocument:{updateTime:account.updateTime},updateTransforms:[{fieldPath:'balance',increment:fbInt(-e.amount)},{fieldPath:'spent',increment:fbInt(e.amount)}]},{update:{name:entry,fields:{...f,balanceAfter:fbInt(balance-e.amount)}},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}];
+ const r=await fetch(FB_API+FB_BASE+':commit',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({writes}),cache:'no-store'});
+ if(!r.ok){if(await already())return 'known';throw Error('Firestore '+r.status)}return hold?'waiting':'accepted';
+}
+async function fbDrain(filter=()=>true){return fbLock(async()=>{let failed=0,held=0;const blocked=new Set();for(const j of (await fbAll()).filter(filter).sort((a,b)=>(a.queuedAt||0)-(b.queuedAt||0)||a.key.localeCompare(b.key))){if(blocked.has(j.mid)){failed++;continue}try{const result=await fbDeliver(j);if(result==='waiting'||result==='known')held++;await fbRemove(j.key)}catch(e){blocked.add(j.mid);failed++}}if(failed)throw Error('Pending expenses: '+failed);return {held}})}
+
 
 self.addEventListener('sync',event=>{if(event.tag!==FB_SYNC_TAG)return;event.waitUntil((async()=>{try{if(!self.navigator.locks)throw Error('Background locking unavailable');await fbDrain()}finally{for(const c of await self.clients.matchAll({type:'window',includeUncontrolled:true}))c.postMessage({type:'FB_OUTBOX_CHANGED'})}})())});
