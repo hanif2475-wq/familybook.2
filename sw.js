@@ -1,4 +1,4 @@
-const CACHE='familybook-offline-v24';
+const CACHE='familybook-offline-v26';
 const root=new URL('./',self.location.href);
 const shell=new URL('index.html',root).href;
 const sdk=["https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js", "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js"];
@@ -15,7 +15,7 @@ self.addEventListener('fetch',event=>{
  const r=event.request;if(r.method!=='GET')return;
  const u=new URL(r.url);
  if(r.mode==='navigate'&&u.origin===root.origin&&(u.pathname===root.pathname||u.pathname===new URL(shell).pathname)){
-  event.respondWith((async()=>{const c=await caches.open(CACHE);try{const res=await fetch(r,{cache:u.searchParams.has('_fbrefresh')?'reload':'no-cache'});if(res.ok){await c.put(shell,res.clone());return res}return (await c.match(shell))||res}catch{return (await c.match(shell))||Response.error()}})());return;
+  event.respondWith((async()=>{const c=await caches.open(CACHE);try{const res=await fetch(r,{cache:u.searchParams.has('_fbrefresh')?'no-store':'no-cache'});if(res.ok){await c.put(shell,res.clone());return res}return (await c.match(shell))||res}catch{return (await c.match(shell))||Response.error()}})());return;
  }
  if(u.origin==='https://www.gstatic.com'&&u.pathname.startsWith('/firebasejs/12.6.0/')&&r.destination==='script'){
   event.respondWith((async()=>{const c=await caches.open(CACHE);const old=await c.match(r);if(old)return old;const res=await fetch(r);if(res.ok)await c.put(r,res.clone());return res})());
