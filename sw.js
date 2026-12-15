@@ -1,4 +1,4 @@
-const CACHE='familybook-offline-v35';
+const CACHE='familybook-offline-v36';
 const root=new URL('./',self.location.href);
 const shell=new URL('index.html',root).href;
 const assets=['manifest.json','member.webmanifest','icon-192.png','icon-512.png'].map(p=>new URL(p,root).href);
@@ -17,6 +17,14 @@ self.addEventListener('fetch',event=>{
  const u=new URL(r.url);
  if(r.mode==='navigate'&&u.origin===root.origin&&(u.pathname===root.pathname||u.pathname===new URL(shell).pathname)){
   event.respondWith((async()=>{const c=await caches.open(CACHE);try{const res=await fetch(r,{cache:u.searchParams.has('_fbrefresh')?'no-store':'no-cache'});if(res.ok){await c.put(shell,res.clone());return res}return (await c.match(shell))||res}catch{return (await c.match(shell))||Response.error()}})());return;
+ }
+ if(u.origin===root.origin&&u.pathname===new URL('member.webmanifest',root).pathname&&u.searchParams.has('member')){
+  const id=u.searchParams.get('member'), name=(u.searchParams.get('name')||'FamilyBook').trim().slice(0,100)||'FamilyBook';
+  if(/^[A-Za-z0-9]{20}$/.test(id)){
+   const start='./index.html?member='+encodeURIComponent(id);
+   const manifest={id:start,name,short_name:name,start_url:start,scope:root.href,display:'standalone',background_color:'#f3f5ed',theme_color:'#43552e',icons:[192,512].map(n=>({src:new URL('icon-'+n+'.png',root).href,sizes:n+'x'+n,type:'image/png',purpose:'any'}))};
+   event.respondWith(Promise.resolve(new Response(JSON.stringify(manifest),{headers:{'Content-Type':'application/manifest+json','Cache-Control':'no-store'}})));return;
+  }
  }
  if(assets.includes(u.href)){event.respondWith((async()=>{const c=await caches.open(CACHE);try{const res=await fetch(r,{cache:'no-cache'});if(res.ok){await c.put(r,res.clone());return res}return (await c.match(r))||res}catch{return (await c.match(r))||Response.error()}})());return;}
  if(u.origin==='https://www.gstatic.com'&&u.pathname.startsWith('/firebasejs/12.6.0/')&&r.destination==='script'){
